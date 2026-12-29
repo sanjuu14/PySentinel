@@ -1,124 +1,82 @@
+"""PySentinel Week 1. Run with python monitor.py."""
 import os
 import shutil
 from datetime import datetime
+from pathlib import Path
 
-# Function 1: Convert bytes into readable units
+LOG = Path(__file__).resolve().with_name("health_log.txt")
+
+
 def human_size(num_bytes):
-    for unit in ["B", "KiB", "MiB", "GiB", "TiB"]:
-        if num_bytes < 1024 or unit == "TiB":
-            return f"{num_bytes:.2f} {unit}"
+    # The task guide uses 1024 bytes per KB.
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if num_bytes < 1024 or unit == "TB":
+            return f"{num_bytes:.1f} {unit}"
+        num_bytes /= 1024
 
-        num_bytes = num_bytes / 1024
 
-
-# Function 2: Check disk storage
 def disk_usage(path):
     total, used, free = shutil.disk_usage(path)
-    return total, used, free
+    return total / 1024**3, used / 1024**3, free / 1024**3
 
 
-# Function 3: Calculate folder size
+def file_sizes(path):
+    for root, dirs, files in os.walk(path):
+        for name in files:
+            filepath = os.path.join(root, name)
+            try:
+                if not os.path.islink(filepath):
+                    yield os.path.getsize(filepath), filepath
+            except OSError:
+                continue
+
+
 def folder_size(path):
-    total_size = 0
-
-    for root, dirs, files in os.walk(path):
-        for file in files:
-            file_path = os.path.join(root, file)
-
-            try:
-                total_size += os.path.getsize(file_path)
-            except OSError:
-                continue
-
-    return total_size
+    return sum(size for size, filepath in file_sizes(path))
 
 
-# Function 4: Find largest files
 def largest_files(path, n=5):
-    file_list = []
+    return sorted(file_sizes(path), reverse=True)[:max(0, n)]
 
-    for root, dirs, files in os.walk(path):
-        for file in files:
-            file_path = os.path.join(root, file)
 
-            try:
-                size = os.path.getsize(file_path)
-                file_list.append((file_path, size))
-            except OSError:
-                continue
+def main():
+    folder = input("Enter folder path (Enter = current folder): ").strip().strip('"') or "."
+    now = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
+    valid = os.path.isdir(folder)
+    folder_text = "N/A"
+    free_text = "N/A"
+    print("PySentinel - System Health Snapshot")
+    print("Date & Time:", now)
+    try:
+        total, used, free = disk_usage(folder if valid else ".")
+        print(f"Total: {total:.2f} GB | Used: {used:.2f} GB | Free: {free:.2f} GB")
+        if total:
+            free_text = f"{100 * free / total:.2f}%"
+            print(f"Disk usage: {100 * used / total:.2f}% | Free: {free_text}")
+    except OSError:
+        print("Disk information unavailable.")
 
-    file_list.sort(key=lambda x: x[1], reverse=True)
+    if valid:
+        folder_text = human_size(folder_size(folder))
+        print("Folder:", folder)
+        print("Folder size:", folder_text)
+        print("Top 5 largest files")
+        files = largest_files(folder)
+        if not files:
+            print("No accessible files found.")
+        for i, (size, filepath) in enumerate(files, 1):
+            print(f"{i}. {os.path.relpath(filepath, folder)} - {human_size(size)}")
+    else:
+        print("Invalid or inaccessible folder path!")
 
-    return file_list[:n]
+    summary = f"{now} | Free disk: {free_text} | Folder size: {folder_text}"
+    try:
+        with LOG.open("a", encoding="utf-8") as log:
+            print(summary, file=log)
+        print("Report saved to health_log.txt")
+    except OSError as error:
+        print("Unable to save report:", error)
 
-# Main program
-total, used, free = disk_usage("C:/")
 
-usage = (used / total) * 100
-
-current_time = datetime.now().strftime(
-    "%d-%m-%Y %H:%M:%S"
-)
-
-report = []
-
-report.append("=" * 40)
-report.append("PySentinel - System Health Monitor")
-report.append("=" * 40)
-report.append(f"Date & Time : {current_time}")
-report.append(f"Total Space : {human_size(total)}")
-report.append(f"Used Space  : {human_size(used)}")
-report.append(f"Free Space  : {human_size(free)}")
-report.append(f"Disk Usage  : {usage:.2f}%")
-report.append("=" * 40)
-
-# Folder monitoring
-folder = input("Enter folder path: ").strip().strip('"')
-
-if os.path.isdir(folder):
-
-    size = folder_size(folder)
-
-    report.append(f"Folder Path : {folder}")
-    report.append(f"Folder Size : {human_size(size)}")
-
-    report.append("=" * 40)
-    report.append("Top 5 Largest Files")
-    report.append("=" * 40)
-
-    files = largest_files(folder, 5)
-
-    if not files:
-        report.append("No accessible files found.")
-
-    for index, (file, size) in enumerate(files, 1):
-        report.append(
-            f"{index}. {os.path.basename(file)}"
-            f" - {human_size(size)}"
-        )
-
-else:
-    report.append("Invalid or inaccessible folder path!")
-
-report.append("=" * 40)
-
-# Convert report into text
-final_report = "\n".join(report)
-
-# Display report
-print(final_report)
-
-# Save report automatically
-log_path = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)),
-    "health_log.txt"
-)
-
-try:
-    with open(log_path, "a", encoding="utf-8") as log:
-        log.write(final_report + "\n\n")
-
-    print("Report saved to health_log.txt")
-
-except OSError as error:
-    print("Unable to save report:", error)
+if __name__ == "__main__":
+    main()
